@@ -86,6 +86,7 @@ export async function finishSession(
     await updateDaily(session.date, { walkMin: existing + walkMin })
   }
 
-  await db.sessions.update(session.id!, { status: 'done', endedAt: Date.now(), sets })
+  // a walk keeps its minutes, so history shows them rather than a timer left running
+  await db.sessions.update(session.id!, { status: 'done', endedAt: Date.now(), sets, ...(template.kind === 'walk' && walkMin && { walkMin }) })
   return levelUps
 }

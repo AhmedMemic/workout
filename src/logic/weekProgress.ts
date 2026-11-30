@@ -21,15 +21,20 @@ export interface WeekProgress {
 
 /**
  * This week's planned workouts (rest days excluded) and which are done. A strength
- * day also counts when it was made up the next day. Desk resets don't count here.
+ * day also counts when it was made up later that week. Desk resets don't count here.
  */
 export function weekProgress(sessions: Session[], date: ISODate, swaps: PlanSwaps = {}): WeekProgress {
   const workoutDays = new Set(sessions.filter((s) => s.status === 'done' && !DESK.includes(s.templateId)).map((s) => s.date))
   const weekStart = startOfWeek(date)
+  const weekEnd = addDays(weekStart, 6)
+  // a missed strength day counts once its session is done later the same week
+  const madeUpLater = (d: ISODate, id: TemplateId) =>
+    sessions.some((s) => s.status === 'done' && s.templateId === id && s.date > d && s.date <= weekEnd)
   const days = Array.from({ length: 7 }, (_, i): WeekDay => {
     const d = addDays(weekStart, i)
-    const kind = planFor(d, swaps).kind
-    const done = workoutDays.has(d) || (kind === 'strength' && workoutDays.has(addDays(d, 1)))
+    const plan = planFor(d, swaps)
+    const kind = plan.kind
+    const done = workoutDays.has(d) || (kind === 'strength' && madeUpLater(d, plan.options[0]))
     let state: DayState
     if (kind === 'rest') state = 'rest'
     else if (done) state = 'done'

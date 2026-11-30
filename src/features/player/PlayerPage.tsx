@@ -8,7 +8,7 @@ import { templates, type TemplateId } from '../../data/templates'
 import { exerciseById } from '../../data/exercises'
 import type { LoggedSet, Session } from '../../db/db'
 import { saveSetting, useSettings } from '../../db/settings'
-import { useDoneSets, useLevels, useTracks } from '../../db/queries'
+import { useDoneSets, useLastSets, useLevels, useTracks } from '../../db/queries'
 import { today } from '../../logic/dates'
 import { programPosition, setsFor } from '../../logic/schedule'
 import { formatClock, useElapsed } from '../../hooks/useCountdown'
@@ -21,6 +21,8 @@ import { discardSession, finishSession, saveProgress, startOrResume, type LevelU
 import { RepsView, RestView, SetView, TimedView, WalkView, describeStep, sideKey } from './views'
 import { StepList } from './StepList'
 import { FeelCard } from './FeelCard'
+import { CheckInCard } from './CheckInCard'
+import { CHECK_IN_HOUR } from '../../logic/nudges'
 import { MusicSheet, randomStart } from './MusicSheet'
 import styles from './Player.module.css'
 import musicStyles from './Music.module.css'
@@ -55,6 +57,7 @@ function Player({ templateId }: { templateId: TemplateId }) {
   const [phase, setPhase] = useState<Phase>('loading')
   const [session, setSession] = useState<Session | null>(null)
   const history = useDoneSets(session?.id)
+  const lastSets = useLastSets(session?.id)
   const [cursor, setCursor] = useState(0)
   const [side, setSide] = useState<1 | 2>(1)
   const [listOpen, setListOpen] = useState(false)
@@ -64,6 +67,7 @@ function Player({ templateId }: { templateId: TemplateId }) {
   const [leaving, setLeaving] = useState(false)
   const [levelUps, setLevelUps] = useState<LevelUp[]>([])
   const [endedAt, setEndedAt] = useState(0)
+  const [walked, setWalked] = useState<number>()
   const [record, setRecord] = useState<PersonalRecord | null>(null)
   // spoken before the next cue, so the cue doesn't cut it off
   const recordCue = useRef(false)
@@ -130,7 +134,7 @@ function Player({ templateId }: { templateId: TemplateId }) {
     return () => clearTimeout(id)
   }, [record])
 
-  if (phase === 'loading' || !session || !levels || !settings || !history || !tracks) return null
+  if (phase === 'loading' || !session || !levels || !settings || !history || !lastSets || !tracks) return null
 
   const nowPlaying = music.queue[music.index]
   const musicSheet = (
@@ -141,6 +145,7 @@ function Player({ templateId }: { templateId: TemplateId }) {
     const ups = await finishSession(session, finalSets, steps, levels, walkMin)
     say(t('voice.finished'))
     setLevelUps(ups)
+    setWalked(walkMin)
     setEndedAt(Date.now())
     setPhase('summary')
   }
@@ -244,7 +249,7 @@ function Player({ templateId }: { templateId: TemplateId }) {
 
   if (phase === 'summary') {
     const totalReps = sets.reduce((sum, s) => sum + (s.reps ?? 0), 0)
-    const duration = Math.round((endedAt - (runStart ?? session.startedAt)) / 1000)
+    const duration = walked ? walked * 60 : Math.round((endedAt - (runStart ?? session.startedAt)) / 1000)
     const records = sessionRecords(sets, history)
     return (
       <div className={styles.screen}>
@@ -281,6 +286,7 @@ function Player({ templateId }: { templateId: TemplateId }) {
           </div>
         )}
         <FeelCard sessionId={session.id!} />
+        {new Date().getHours() >= CHECK_IN_HOUR && <CheckInCard date={session.date} />}
         {records.length > 0 && (
           <div className={styles.upNext}>
             <div className="label">{t('player.record')}</div>
@@ -345,6 +351,7 @@ function Player({ templateId }: { templateId: TemplateId }) {
           side={twoSided ? side : undefined}
           levels={levels}
           sets={sets}
+          lastSets={lastSets}
           next={next}
           readySec={settings.readySec}
           onLog={logSet}

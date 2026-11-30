@@ -35,6 +35,16 @@ export interface Settings {
   monthReviewSeen: string
   /** Days moved around on the Plan screen (see logic/schedule). */
   planSwaps: PlanSwaps
+  /** Day the weigh-in or walk reminder on Today was put off ('' = never). */
+  weighInSnoozed: string
+  walkSnoozed: string
+  /** Steps row on Today (off by default: most days have no step count to enter). */
+  showSteps: boolean
+  /** Day of the last import, and the day that backup was made ('' = never). */
+  lastRestoreAt: string
+  restoredFrom: string
+  /** Date of the latest test whose before/after card was dismissed on Today. */
+  testCompareSeen: string
 }
 
 export const defaultSettings = (): Settings => ({
@@ -56,6 +66,12 @@ export const defaultSettings = (): Settings => ({
   deskReminders: true,
   planSwaps: {},
   monthReviewSeen: '',
+  weighInSnoozed: '',
+  walkSnoozed: '',
+  showSteps: false,
+  lastRestoreAt: '',
+  restoredFrom: '',
+  testCompareSeen: '',
 })
 
 export async function loadSettings(): Promise<Settings> {

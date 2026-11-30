@@ -1,6 +1,6 @@
 import { db as defaultDb, tableNames, type CornerDB } from './db'
 import { saveSetting } from './settings'
-import { today } from '../logic/dates'
+import { toISODate, today } from '../logic/dates'
 
 const FORMAT = 'corner-backup'
 const VERSION = 1
@@ -37,6 +37,11 @@ export async function importBackup(backup: Backup, db: CornerDB = defaultDb): Pr
       if (Array.isArray(rows) && rows.length) await table.bulkAdd(rows)
     }
   })
+  // after the settings table was replaced, so it says which copy this device now holds
+  await db.settings.bulkPut([
+    { key: 'lastRestoreAt', value: today() },
+    { key: 'restoredFrom', value: backup.exportedAt ? toISODate(new Date(backup.exportedAt)) : '' },
+  ])
 }
 
 export function backupFileName(date = new Date()): string {

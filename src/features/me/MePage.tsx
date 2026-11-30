@@ -68,20 +68,34 @@ export function MePage() {
           />
         </label>
         <div className="muted">{t('me.startHint')}</div>
-        <label className={styles.field}>
-          <span>{t('me.stepGoal')}</span>
-          <input
-            type="number"
-            inputMode="numeric"
-            min={1000}
-            step={500}
-            defaultValue={settings.stepGoal}
-            onBlur={(e) => {
-              const n = Math.round(Number(e.target.value))
-              if (n >= 1000 && n !== settings.stepGoal) save('stepGoal', n)
-            }}
-          />
-        </label>
+        <div className={styles.field}>
+          <span>{t('me.showSteps')}</span>
+        </div>
+        <Chips>
+          <ToggleChip selected={settings.showSteps} onClick={() => save('showSteps', true)}>
+            {t('me.on')}
+          </ToggleChip>
+          <ToggleChip selected={!settings.showSteps} onClick={() => save('showSteps', false)}>
+            {t('me.off')}
+          </ToggleChip>
+        </Chips>
+        <div className="muted">{t('me.showStepsHint')}</div>
+        {settings.showSteps && (
+          <label className={styles.field}>
+            <span>{t('me.stepGoal')}</span>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1000}
+              step={500}
+              defaultValue={settings.stepGoal}
+              onBlur={(e) => {
+                const n = Math.round(Number(e.target.value))
+                if (n >= 1000 && n !== settings.stepGoal) save('stepGoal', n)
+              }}
+            />
+          </label>
+        )}
       </Card>
 
       <Card>
@@ -180,6 +194,14 @@ export function MePage() {
         <div className={settings.lastBackupAt ? 'muted' : styles.warn}>
           {settings.lastBackupAt ? t('me.lastBackup', { date: formatDay(settings.lastBackupAt, lang) }) : t('backup.neverShort')}
         </div>
+        {settings.lastRestoreAt && (
+          <div className="muted">
+            {t('me.lastRestore', {
+              date: formatDay(settings.lastRestoreAt, lang),
+              from: settings.restoredFrom ? formatDay(settings.restoredFrom, lang) : '–',
+            })}
+          </div>
+        )}
         <Button block onClick={() => void backUpNow('download')}>
           {t('me.export')}
         </Button>

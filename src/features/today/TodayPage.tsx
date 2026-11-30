@@ -18,15 +18,18 @@ import {
   useDoneByDate,
 } from '../../db/queries'
 import { dayOfMonth, daysInMonth, formatDay, formatMonth, formatNumber, monthKey, today as todayISO } from '../../logic/dates'
-import { isRestDay, programPosition, sessionOptionsFor } from '../../logic/schedule'
+import { isRestDay, programPosition, sessionOptionsFor, strengthLeft } from '../../logic/schedule'
 import { currentStreak } from '../../logic/streak'
 import { isDayComplete } from '../../logic/challenge'
 import { useStandToday } from '../../components/StandingDesk'
 import { deskActions } from '../../hooks/standingDesk'
 import { SessionCard } from './SessionCard'
 import { Highlights } from './Highlights'
+import { Nudges } from './Nudges'
 import { WeekStrip } from './WeekStrip'
 import { ChallengeSheet, DeskResetSheet, FoodSheet, NumberSheet } from './sheets'
+import { RetestResult } from './RetestResult'
+import { useShortcut } from './useShortcut'
 import styles from './Today.module.css'
 
 type SheetName = 'desk' | 'challenge' | 'steps' | 'weight' | 'food' | null
@@ -39,17 +42,19 @@ export function TodayPage() {
 
   const settings = useSettings()
   const daily = useDaily(date)
-  const doneByDate = useDoneByDate(date)
+  const doneByDate = useDoneByDate(date, 7)
   const active = useActiveDates()
   const activeSession = useActiveSession()
   const challenge = useChallenge(month)
   const challengeDays = useChallengeDays(month)
   const standMin = useStandToday()
+  useShortcut(settings, doneByDate, () => setSheet('weight'))
 
   if (!settings || !doneByDate) return null
 
   const pos = programPosition(settings.startDate, date)
-  const { options, makeUp } = sessionOptionsFor(date, doneByDate, settings.planSwaps)
+  const { options, makeUps } = sessionOptionsFor(date, doneByDate, settings.planSwaps)
+  const strength = strengthLeft(date, doneByDate, settings.planSwaps)
   const streak = active ? currentStreak(active, date, (d) => isRestDay(d, settings.planSwaps)) : 0
 
   const todayDone = challengeDays?.get(date) ?? []
@@ -87,9 +92,13 @@ export function TodayPage() {
 
       <Highlights date={date} settings={settings} />
 
-      <SessionCard options={options} makeUp={makeUp} done={doneByDate.get(date) ?? []} />
+      <SessionCard options={options} makeUps={makeUps} strength={strength} done={doneByDate.get(date) ?? []} />
 
       <WeekStrip date={date} />
+
+      <Nudges date={date} settings={settings} onWeighIn={() => setSheet('weight')} />
+
+      <RetestResult date={date} settings={settings} />
 
       <section className={styles.section}>
         <div className="label">{t('today.basics')}</div>
@@ -111,12 +120,14 @@ export function TodayPage() {
           value={t('today.of', { a: todayDone.length, b: tasks.length })}
           onClick={() => setSheet('challenge')}
         />
-        <CheckRow
-          state={steps === undefined ? 'empty' : steps >= settings.stepGoal ? 'done' : 'partial'}
-          label={t('today.steps')}
-          value={`${steps !== undefined ? formatNumber(steps, lang) : '–'} / ${formatNumber(settings.stepGoal, lang)}`}
-          onClick={() => setSheet('steps')}
-        />
+        {(settings.showSteps || steps !== undefined) && (
+          <CheckRow
+            state={steps === undefined ? 'empty' : steps >= settings.stepGoal ? 'done' : 'partial'}
+            label={t('today.steps')}
+            value={`${steps !== undefined ? formatNumber(steps, lang) : '–'} / ${formatNumber(settings.stepGoal, lang)}`}
+            onClick={() => setSheet('steps')}
+          />
+        )}
         <CheckRow
           state={daily?.weightKg ? 'done' : 'empty'}
           label={t('today.weighIn')}

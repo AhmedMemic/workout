@@ -366,7 +366,8 @@
   color: var(--muted);
 }
 
-.noteField textarea {
+.noteField textarea,
+.noteField input {
   padding: var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);

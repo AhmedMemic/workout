@@ -1,5 +1,5 @@
-import type { TemplateId } from '../data/templates'
-import { addDays, diffDays, weekday, type ISODate } from './dates'
+import { templates, type TemplateId } from '../data/templates'
+import { addDays, diffDays, startOfWeek, weekday, type ISODate } from './dates'
 
 export type DayKind = 'strength' | 'cardio' | 'walk' | 'rest'
 
@@ -84,8 +84,40 @@ export function setsFor(pos: ProgramPosition): number {
 }
 
 /**
- * Today's main session. If today is not a strength day and yesterday's strength
- * session was skipped, offer it as a make-up first.
+ * Strength sessions planned earlier this week (Mon → yesterday) and not done on any day of
+ * it yet, in plan order. They stay on offer until Sunday. On a Monday, a strength day
+ * moved onto Sunday still counts.
+ */
+export function missedStrength(date: ISODate, doneByDate: Map<ISODate, TemplateId[]>, swaps: PlanSwaps = {}): TemplateId[] {
+  const from = weekday(date) === 0 ? addDays(date, -1) : startOfWeek(date)
+  const done = new Set<TemplateId>()
+  for (let d = from; d <= date; d = addDays(d, 1)) for (const id of doneByDate.get(d) ?? []) done.add(id)
+  const missed: TemplateId[] = []
+  for (let d = from; d < date; d = addDays(d, 1)) {
+    const p = planFor(d, swaps)
+    if (p.kind === 'strength' && !done.has(p.options[0]) && !missed.includes(p.options[0])) missed.push(p.options[0])
+  }
+  return missed
+}
+
+/** Strength sessions this Monday–Sunday week that aren't done yet. */
+export function strengthLeft(date: ISODate, doneByDate: Map<ISODate, TemplateId[]>, swaps: PlanSwaps = {}): { left: number; planned: number } {
+  const weekStart = startOfWeek(date)
+  const done = new Set<TemplateId>()
+  const planned = new Set<TemplateId>()
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(weekStart, i)
+    const p = planFor(d, swaps)
+    if (p.kind === 'strength') planned.add(p.options[0])
+    if (d <= date) for (const id of doneByDate.get(d) ?? []) done.add(id)
+  }
+  return { left: [...planned].filter((id) => !done.has(id)).length, planned: planned.size }
+}
+
+/**
+ * Today's main session. Strength missed earlier in the week is offered as a make-up: first
+ * on a non-strength day (unless strength is already done today), after today's own plan on
+ * a strength day.
  */
 export function sessionOptionsFor(
   date: ISODate,
@@ -94,17 +126,15 @@ export function sessionOptionsFor(
 ): {
   plan: DayPlan
   options: TemplateId[]
-  makeUp?: TemplateId
+  makeUps: TemplateId[]
 } {
   const plan = planFor(date, swaps)
-  if (plan.kind === 'strength') return { plan, options: plan.options }
+  const makeUps = missedStrength(date, doneByDate, swaps).filter((id) => !plan.options.includes(id))
+  if (plan.kind === 'strength') return { plan, options: [...plan.options, ...makeUps], makeUps }
 
-  const yesterday = addDays(date, -1)
-  const yPlan = planFor(yesterday, swaps)
-  const yDone = doneByDate.get(yesterday) ?? []
-  if (yPlan.kind === 'strength' && !yDone.includes(yPlan.options[0])) {
-    const makeUp = yPlan.options[0]
-    return { plan, options: [makeUp, ...plan.options], makeUp }
-  }
-  return { plan, options: plan.options }
+  const strengthToday = (doneByDate.get(date) ?? []).filter((id) => templates[id].kind === 'strength')
+  const options = strengthToday.length
+    ? [...strengthToday, ...plan.options, ...makeUps]
+    : [...makeUps, ...plan.options]
+  return { plan, options: [...new Set(options)], makeUps }
 }

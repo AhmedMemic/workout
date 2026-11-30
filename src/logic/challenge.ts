@@ -1,6 +1,6 @@
 import { challengeIdeas, type ChallengeTask, type TaskUnit } from '../data/challenges'
 import type { L10n } from '../i18n/I18nProvider'
-import type { ISODate } from './dates'
+import { daysInMonth, type ISODate } from './dates'
 
 /**
  * Target for a 1-based day, rising evenly from `target` to `rampTo` between the
@@ -87,4 +87,46 @@ export function tasksFromDrafts(
     tasks.push(task)
   }
   return { tasks }
+}
+
+/**
+ * Days from the challenge's start to the month's end (or `until`, for a month still
+ * running), and how many of them were complete.
+ */
+export function monthCompletion(
+  c: { month: string; tasks: ChallengeTask[]; startDay?: number },
+  doneByDate: Map<ISODate, string[]>,
+  until?: ISODate,
+): { done: number; days: number } {
+  const start = c.startDay ?? 1
+  let done = 0
+  let days = 0
+  for (let d = start; d <= daysInMonth(c.month); d++) {
+    const date = `${c.month}-${String(d).padStart(2, '0')}`
+    if (until && date > until) break
+    days++
+    if (isDayComplete(c.tasks, doneByDate.get(date) ?? [], date)) done++
+  }
+  return { done, days }
+}
+
+/** Share of days that has to be complete before next month steps up. */
+export const STEP_UP_AT = 0.8
+
+const roundTo = (n: number, step: number) => Math.max(step, Math.round(n / step) * step)
+
+/**
+ * Next month's tasks from this month's: each starts where this month ended. After a
+ * strong month (80%+ of days complete) reps go up about a quarter, holds ramp 15 s
+ * higher and minutes add 5; otherwise the same targets repeat without a ramp.
+ */
+export function stepUpTasks(tasks: ChallengeTask[], up: boolean): ChallengeTask[] {
+  return tasks.map((t) => {
+    const end = t.rampTo ?? t.target
+    const { since: _since, rampTo: _rampTo, ...rest } = t
+    if (!up || t.unit === 'check') return { ...rest, target: end }
+    if (t.unit === 'reps') return { ...rest, target: end + roundTo(end * 0.25, end >= 10 ? 5 : 1) }
+    if (t.unit === 'seconds') return { ...rest, target: end, rampTo: end + 15 }
+    return { ...rest, target: end + 5 }
+  })
 }

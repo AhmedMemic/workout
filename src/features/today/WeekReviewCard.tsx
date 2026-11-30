@@ -27,6 +27,7 @@ export function WeekReviewCard({ review, onDismiss }: { review: WeekReview; onDi
         ? '–'
         : `${review.weightChange > 0 ? '+' : ''}${review.weightChange} ${t('unit.kg')}`,
     ],
+    [t('review.walks'), review.walks ? `${review.walks} · ${review.walkMin} ${t('unit.minutes')}` : '0'],
     [t('review.desk'), `${review.deskResets} / 7`],
     [t('review.food'), `${Math.round(review.food * 100)}%`],
     [t('review.challenge'), `${review.challengeDays} / 7`],

@@ -5,8 +5,8 @@ import type { L10n } from '../i18n/I18nProvider'
 import type { TemplateId } from '../data/templates'
 import type { ChainId } from '../data/types'
 import { addDays, dayOfMonth, monthKey, today, type ISODate } from '../logic/dates'
-import { isDayComplete } from '../logic/challenge'
-import type { Levels } from '../logic/progression'
+import { STEP_UP_AT, isDayComplete, monthCompletion, stepUpTasks } from '../logic/challenge'
+import { lastSetsByExercise, type Levels } from '../logic/progression'
 import type { AllData } from '../logic/stats'
 import { currentValue, isReached } from '../logic/goals'
 import { trackName } from '../logic/music'
@@ -90,6 +90,11 @@ export function useDoneSets(exceptId?: number): LoggedSet[] | undefined {
   }, [exceptId])
 }
 
+/** Last time's sets per exercise (see `lastSetsByExercise`), leaving out the session in progress. */
+export function useLastSets(exceptId?: number): Map<string, LoggedSet[]> | undefined {
+  return useLiveQuery(async () => lastSetsByExercise(await db.sessions.where('status').equals('done').toArray(), exceptId), [exceptId])
+}
+
 export function useActiveSession() {
   return useLiveQuery(() => db.sessions.where('status').equals('active').last(), [])
 }
@@ -109,10 +114,28 @@ export async function setLevel(chain: ChainId, step: number): Promise<void> {
 
 // ── Monthly challenge ──────────────────────────────────────────
 
-/** Creates this month's challenge (the starter, or a chosen idea) if it doesn't exist yet. */
+/**
+ * Creates a month's challenge if it doesn't exist yet: last month's, stepped up after a
+ * strong month (repeated otherwise), or the starter when there's nothing to build on.
+ * Called ahead of time (from next month's preview), last month counts the days so far.
+ */
 export async function ensureChallenge(month: string, ideaId = starterChallenge.id): Promise<void> {
   if (await db.challenges.get(month)) return
-  await replaceChallenge(month, ideaId)
+  const prevMonth = monthKey(addDays(`${month}-01`, -1))
+  const prev = await db.challenges.get(prevMonth)
+  if (!prev) return replaceChallenge(month, ideaId)
+  const rows = await db.challengeDays.where('month').equals(prevMonth).toArray()
+  const now = today()
+  const { done, days } = monthCompletion(prev, new Map(rows.map((r) => [r.date, r.done])), now)
+  const up = days > 0 && done / days >= STEP_UP_AT
+  await db.challenges.put({
+    month,
+    ideaId: prev.ideaId,
+    ...(prev.name && { name: prev.name }),
+    tasks: stepUpTasks(prev.tasks, up),
+    startDay: monthKey(now) === month ? dayOfMonth(now) : 1,
+    carried: { from: prevMonth, done, days, up },
+  })
 }
 
 /** Sets the month's challenge. In the current month it starts today; otherwise on day 1. */

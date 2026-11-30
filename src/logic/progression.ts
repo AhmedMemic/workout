@@ -1,3 +1,4 @@
+import type { LoggedSet, Session } from '../db/db'
 import { chains, defaultLevels } from '../data/chains'
 import { exerciseById } from '../data/exercises'
 import type { Range, Slot } from '../data/templates'
@@ -57,4 +58,35 @@ export function nextLevel(
   if (!hitTop) return undefined
   const next = clampLevel(slot.chain, current + 1)
   return next === current ? undefined : next
+}
+
+/**
+ * The sets logged for each exercise in the most recent finished session that had it.
+ * The next session starts from these numbers, so adding reps carries over.
+ */
+export function lastSetsByExercise(sessions: Session[], exceptId?: number): Map<string, LoggedSet[]> {
+  const ordered = sessions
+    .filter((s) => s.status === 'done' && s.id !== exceptId && s.sets.length)
+    .sort((a, b) => (a.date === b.date ? (a.endedAt ?? 0) - (b.endedAt ?? 0) : a.date < b.date ? -1 : 1))
+  const map = new Map<string, LoggedSet[]>()
+  for (const s of ordered) {
+    const byExercise = new Map<string, LoggedSet[]>()
+    for (const set of s.sets) byExercise.set(set.exerciseId, [...(byExercise.get(set.exerciseId) ?? []), set])
+    for (const [id, list] of byExercise) map.set(id, list)
+  }
+  return map
+}
+
+/**
+ * Starting value for a set: what this set (number and side) was last time, else the
+ * closest earlier set from last time, never below the bottom of the range.
+ */
+export function lastTimeFor(last: LoggedSet[] | undefined, setNo: number, side?: 1 | 2): number | undefined {
+  if (!last?.length) return undefined
+  const amount = (s: LoggedSet) => s.reps ?? s.seconds
+  const sameSide = last.filter((s) => (s.side ?? 0) === (side ?? 0))
+  const pool = sameSide.length ? sameSide : last
+  const exact = pool.find((s) => s.setNo === setNo)
+  const match = exact ?? [...pool].filter((s) => s.setNo < setNo).pop() ?? pool[0]
+  return amount(match)
 }

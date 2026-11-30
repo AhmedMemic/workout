@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { addDays, daysInMonth, diffDays, startOfWeek, weekday } from './dates'
-import { isRestDay, planFor, programPosition, resetWeekSwaps, sessionOptionsFor, setsFor, swapDays, weekHasSwaps } from './schedule'
-import { levelOf, nextLevel, resolveSlot, slotForBlock, targetFor } from './progression'
+import { isRestDay, planFor, programPosition, resetWeekSwaps, sessionOptionsFor, setsFor, strengthLeft, swapDays, weekHasSwaps } from './schedule'
+import { lastSetsByExercise, lastTimeFor, levelOf, nextLevel, resolveSlot, slotForBlock, targetFor } from './progression'
+import { daysSinceWalk, topHabits, walkNudge, weighInDue } from './nudges'
 import { bestStreak, currentStreak } from './streak'
-import { challengeName, draftFrom, isDayComplete, targetForDay, tasksFromDrafts } from './challenge'
+import { challengeName, draftFrom, isDayComplete, monthCompletion, stepUpTasks, targetForDay, tasksFromDrafts } from './challenge'
 import { templates, type StrengthTemplate } from '../data/templates'
 import { starterChallenge } from '../data/challenges'
 import { currentValue, goalProgress, isReached } from './goals'
-import { testStatus } from './retest'
+import { testComparison, testStatus } from './retest'
+import { sessionSeconds } from './sessionTime'
 import { badges, isEarned } from './badges'
 import { weekReview } from './weekReview'
 import { bestPerSession, exerciseHistory, firstDone, recordFor, sessionRecords, stallOf } from './records'
@@ -16,7 +18,7 @@ import { monthReview, shiftMonthKey } from './monthReview'
 import { standHistory } from './standing'
 import { weekProgress } from './weekProgress'
 import { playOrder, trackName } from './music'
-import type { LoggedSet, Session } from '../db/db'
+import type { DailyLog, LoggedSet, Session } from '../db/db'
 
 // 2026-10-26 is a Monday
 const MON = '2026-10-26'
@@ -55,8 +57,25 @@ describe('schedule', () => {
 
   it('offers a missed strength session the next day', () => {
     const tue = addDays(MON, 1)
-    expect(sessionOptionsFor(tue, new Map()).makeUp).toBe('strengthA')
-    expect(sessionOptionsFor(tue, new Map([[MON, ['strengthA']]])).makeUp).toBeUndefined()
+    expect(sessionOptionsFor(tue, new Map()).makeUps).toEqual(['strengthA'])
+    expect(sessionOptionsFor(tue, new Map([[MON, ['strengthA']]])).makeUps).toEqual([])
+  })
+
+  it('keeps missed strength on offer until the end of the week', () => {
+    const thu = addDays(MON, 3)
+    const none = new Map()
+    // Mon A and Wed B missed: both offered on Thursday, oldest first, before the cardio
+    expect(sessionOptionsFor(thu, none).options).toEqual(['strengthA', 'strengthB', 'boxingRounds', 'walk'])
+    // on Friday (strength C) they come after today's own session
+    expect(sessionOptionsFor(addDays(MON, 4), none).options).toEqual(['strengthC', 'strengthA', 'strengthB'])
+    // A done on Tuesday counts for Monday
+    expect(sessionOptionsFor(thu, new Map([[addDays(MON, 1), ['strengthA']]])).makeUps).toEqual(['strengthB'])
+    // strength already done today stays in front, the rest follow the day's plan
+    expect(sessionOptionsFor(thu, new Map([[thu, ['strengthA']]])).options).toEqual(['strengthA', 'boxingRounds', 'walk', 'strengthB'])
+    // Sunday is the last chance; next Monday starts clean
+    expect(sessionOptionsFor(addDays(MON, 6), none).options).toEqual(['strengthA', 'strengthB', 'strengthC'])
+    expect(sessionOptionsFor(addDays(MON, 7), none).makeUps).toEqual([])
+    expect(strengthLeft(thu, new Map([[addDays(MON, 1), ['strengthA']]]))).toEqual({ left: 2, planned: 3 })
   })
 
   it('swaps two days and undoes cleanly', () => {
@@ -66,7 +85,7 @@ describe('schedule', () => {
     expect(planFor(MON, swaps).kind).toBe('cardio')
     expect(planFor(tue, swaps).options[0]).toBe('strengthA')
     // Mon is cardio now, so Tue's strength is not a make-up
-    expect(sessionOptionsFor(tue, new Map(), swaps).makeUp).toBeUndefined()
+    expect(sessionOptionsFor(tue, new Map(), swaps).makeUps).toEqual([])
     expect(swapDays(swaps, MON, tue)).toEqual({})
     // a chain of swaps: Mon's strength ends up on Sunday, Sunday's rest on Tuesday
     const chained = swapDays(swaps, tue, sun)
@@ -214,6 +233,35 @@ describe('re-tests', () => {
     expect(testStatus('2026-10-19', ['2026-10-20'], '2026-10-30')).toMatchObject({ due: false, next: '2026-11-16' })
     expect(testStatus('2026-10-19', ['2026-10-20'], '2026-11-16')).toMatchObject({ due: true, number: 2, since: '2026-11-16' })
   })
+
+  it('compares the baseline with the latest test', () => {
+    expect(testComparison([{ date: '2026-10-20', pushups: 20 }])).toBeUndefined()
+    const c = testComparison([
+      { date: '2026-11-30', pushups: 24, waistCm: 98, plankSec: 80, toeTouch: 'ankle', hangSec: 30 },
+      { date: '2026-10-20', pushups: 20, waistCm: 99, plankSec: 80, toeTouch: 'shin' },
+      { date: '2026-11-01', hangSec: 25 },
+    ])!
+    expect(c).toMatchObject({ baseline: '2026-10-20', latest: '2026-11-30' })
+    const by = Object.fromEntries(c.changes.map((x) => [x.key, x]))
+    expect(by.pushups).toMatchObject({ from: 20, to: 24, delta: 4, better: true })
+    expect(by.waistCm).toMatchObject({ delta: -1, better: true })
+    expect(by.plankSec).toMatchObject({ delta: 0, better: false })
+    expect(by.toeTouch).toMatchObject({ delta: 1, better: true })
+    // first measured in a later test
+    expect(by.hangSec).toMatchObject({ from: 25, to: 30 })
+    expect(by.squats60).toBeUndefined()
+  })
+})
+
+describe('session time', () => {
+  const at = (min: number) => min * 60_000
+  it('shows a walk by its minutes, not a timer left running', () => {
+    expect(sessionSeconds({ date: '2026-11-07', templateId: 'longWalk', status: 'done', startedAt: 0, endedAt: at(325), sets: [], walkMin: 60 })).toBe(3600)
+    // older walk without minutes on it: the day's total caps it
+    expect(sessionSeconds({ date: '2026-11-07', templateId: 'longWalk', status: 'done', startedAt: 0, endedAt: at(325), sets: [] }, 50)).toBe(3000)
+    expect(sessionSeconds({ date: '2026-11-07', templateId: 'strengthA', status: 'done', startedAt: 0, endedAt: at(40), sets: [] }, 50)).toBe(2400)
+    expect(sessionSeconds({ date: '2026-11-07', templateId: 'boxingRounds', status: 'done', startedAt: 5, endedAt: 5, sets: [], manual: true })).toBeUndefined()
+  })
 })
 
 describe('badges', () => {
@@ -226,7 +274,7 @@ describe('badges', () => {
 
 describe('week review', () => {
   const empty = { sessions: [], daily: [], tests: [], goals: [], levels: {}, challenges: [], challengeDays: [] }
-  const session = (date: string, templateId: 'strengthA' | 'strengthB' | 'strengthC' | 'walk') =>
+  const session = (date: string, templateId: Session['templateId']) =>
     ({ date, templateId, status: 'done' as const, startedAt: 0, sets: [] })
 
   it('counts the week and flags a strength day missed two weeks running', () => {
@@ -247,7 +295,7 @@ describe('week review', () => {
     expect(r.focus).toEqual({ key: 'missedDay', day: 4 })
   })
 
-  it('a make-up the next day counts, and a full week says keep going', () => {
+  it('a make-up later in the week counts, and a full week says keep going', () => {
     const daily = Array.from({ length: 7 }, (_, i) => ({
       date: addDays('2026-10-26', i),
       deskReset: true,
@@ -255,10 +303,17 @@ describe('week review', () => {
     }))
     const data = {
       ...empty,
-      sessions: [session('2026-10-26', 'strengthA'), session('2026-10-29', 'strengthB'), session('2026-10-30', 'strengthC')],
+      sessions: [
+        session('2026-10-26', 'strengthA'), session('2026-10-30', 'strengthC'),
+        session('2026-11-01', 'strengthB'), session('2026-10-31', 'longWalk'), // Wed's B made up on Sunday
+      ],
       daily,
     }
     expect(weekReview(data, '2026-10-26', 7000).focus).toEqual({ key: 'keepGoing' })
+    expect(weekReview(data, '2026-10-26', 7000)).toMatchObject({ walks: 1 })
+    // without the walk, walking is next week's focus
+    const noWalk = { ...data, sessions: data.sessions.filter((x) => x.templateId !== 'longWalk') }
+    expect(weekReview(noWalk, '2026-10-26', 7000).focus).toEqual({ key: 'walk' })
   })
 })
 
@@ -422,6 +477,81 @@ describe('week progress', () => {
     const w = weekProgress(sessions, addDays(MON, 3))
     expect(w.days.map((d) => d.state)).toEqual(['done', 'done', 'missed', 'today', 'upcoming', 'upcoming', 'rest'])
     expect(w).toMatchObject({ done: 2, planned: 6 })
+  })
+})
+
+describe('last time', () => {
+  const s = (id: number, date: string, sets: LoggedSet[]): Session => ({ id, date, templateId: 'strengthA', status: 'done', startedAt: 0, endedAt: id, sets })
+  const set = (exerciseId: string, setNo: number, reps: number, side?: 1 | 2): LoggedSet => ({ exerciseId, setNo, reps, ...(side && { side }) })
+
+  it('takes each exercise from the latest session that had it', () => {
+    const sessions = [
+      s(2, '2026-11-09', [set('goblet-squat', 1, 14), set('goblet-squat', 2, 13)]),
+      s(1, '2026-11-02', [set('goblet-squat', 1, 12), set('db-rdl', 1, 12)]),
+      s(3, '2026-11-16', [set('goblet-squat', 1, 15)]), // the session in progress
+    ]
+    const last = lastSetsByExercise(sessions, 3)
+    expect(last.get('goblet-squat')!.map((x) => x.reps)).toEqual([14, 13])
+    expect(last.get('db-rdl')!.map((x) => x.reps)).toEqual([12])
+  })
+
+  it('matches set number and side, falling back to the last earlier set', () => {
+    const last = [set('split-squat', 1, 10, 1), set('split-squat', 1, 9, 2), set('split-squat', 2, 9, 1), set('split-squat', 2, 8, 2)]
+    expect(lastTimeFor(last, 2, 2)).toBe(8)
+    expect(lastTimeFor(last, 1, 1)).toBe(10)
+    expect(lastTimeFor(last, 3, 1)).toBe(9) // block 2 adds a third set
+    expect(lastTimeFor(undefined, 1)).toBeUndefined()
+  })
+})
+
+describe('next month challenge', () => {
+  const tasks = [
+    { id: 'pushups', name: { en: 'Push-ups', bs: 'Sklekovi' }, unit: 'reps' as const, target: 15 },
+    { id: 'plank', name: { en: 'Plank', bs: 'Plank' }, unit: 'seconds' as const, target: 30, rampTo: 60 },
+    { id: 'situps', name: { en: 'Sit-ups', bs: 'Trbušnjaci' }, unit: 'reps' as const, target: 20, since: '2026-11-05' },
+  ]
+
+  it('steps up from where the month ended', () => {
+    expect(stepUpTasks(tasks, true).map((t) => [t.target, t.rampTo])).toEqual([[20, undefined], [60, 75], [25, undefined]])
+    expect(stepUpTasks(tasks, false).map((t) => [t.target, t.rampTo])).toEqual([[15, undefined], [60, undefined], [20, undefined]])
+    expect(stepUpTasks(tasks, true)[2].since).toBeUndefined()
+  })
+
+  it('counts days from the start, up to a date', () => {
+    const done = new Map([['2026-11-11', ['pushups', 'plank', 'situps']], ['2026-11-12', ['pushups']]])
+    const c = { month: '2026-11', tasks, startDay: 11 }
+    expect(monthCompletion(c, done)).toEqual({ done: 1, days: 20 })
+    expect(monthCompletion(c, done, '2026-11-12')).toEqual({ done: 1, days: 2 })
+  })
+})
+
+describe('nudges', () => {
+  const walk = (date: string): Session => ({ date, templateId: 'walk', status: 'done', startedAt: 0, sets: [] })
+
+  it('asks for a weigh-in on Monday or after a week', () => {
+    const daily = [{ date: '2026-11-11', weightKg: 85 }]
+    expect(weighInDue(daily, '2026-11-16')).toBe(true) // Monday
+    expect(weighInDue(daily, '2026-11-13')).toBe(false) // 2 days after
+    expect(weighInDue(daily, '2026-11-18')).toBe(true) // a week after
+    expect(weighInDue([{ date: '2026-11-16', weightKg: 85 }], '2026-11-16')).toBe(false)
+  })
+
+  it('reminds about walks after 4 quiet days, and on Saturday until the long walk', () => {
+    expect(daysSinceWalk([walk('2026-11-17')], [{ date: '2026-11-19', walkMin: 20 }], '2026-11-20')).toBe(1)
+    expect(walkNudge([walk('2026-11-17')], [], '2026-11-20')).toBeNull()
+    expect(walkNudge([walk('2026-11-17')], [], '2026-11-26')).toEqual({ kind: 'quiet', days: 9 })
+    expect(walkNudge([walk('2026-11-20')], [], '2026-11-21')).toEqual({ kind: 'longWalk', days: undefined })
+    const long: Session = { ...walk('2026-11-21'), templateId: 'longWalk' }
+    expect(walkNudge([long], [], '2026-11-21')).toBeNull()
+  })
+
+  it('picks the most-ticked habits for the evening check-in', () => {
+    const daily: DailyLog[] = [
+      { date: '2026-11-20', food: { water: true, kitchenClosed: true } },
+      { date: '2026-11-21', food: { water: true, onePlate: true, kitchenClosed: true } },
+    ]
+    expect(topHabits(daily, '2026-11-26')).toEqual(['water', 'kitchenClosed', 'onePlate'])
+    expect(topHabits([], '2026-11-26')).toEqual(['noSugaryDrinks', 'water', 'noSnacks'])
   })
 })
 

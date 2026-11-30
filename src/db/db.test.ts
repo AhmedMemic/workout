@@ -22,6 +22,9 @@ describe('backup', () => {
     expect((await b.settings.get('stepGoal'))?.value).toBe(8000)
     expect(await b.sessions.count()).toBe(1)
     expect((await b.challengeDays.get(['2026-10', '2026-10-26']))?.done).toEqual(['pushups'])
+    // remembers that this device now holds a restored copy
+    expect((await b.settings.get('lastRestoreAt'))?.value).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect((await b.settings.get('restoredFrom'))?.value).toMatch(/^\d{4}-\d{2}-\d{2}$/)
   })
 
   it('rejects other files', () => {

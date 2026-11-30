@@ -6,14 +6,34 @@ import { Icon } from '../../components/Icon'
 import { Button, Card } from '../../components/ui'
 import { useT } from '../../i18n/I18nProvider'
 import { challengeIdeas } from '../../data/challenges'
-import { replaceChallenge, useChallenge, useChallengeDays } from '../../db/queries'
+import { ensureChallenge, replaceChallenge, useChallenge, useChallengeDays } from '../../db/queries'
 import { daysInMonth, formatMonth, monthKey, today as todayISO, weekday, weekdayName, type ISODate } from '../../logic/dates'
-import { challengeName, isDayComplete, targetForDay, tasksOn } from '../../logic/challenge'
+import { STEP_UP_AT, challengeName, isDayComplete, monthCompletion, stepUpTasks, targetForDay, tasksOn } from '../../logic/challenge'
+import type { ChallengeTask } from '../../data/challenges'
 import { bestStreak } from '../../logic/streak'
 import { ChallengeSheet } from '../today/sheets'
 import { nextMonth, shiftMonth } from './months'
 import { ChallengeEditor } from './ChallengeEditor'
 import styles from './Challenge.module.css'
+
+/** A challenge's tasks with their targets (and ramp), as in next month's preview. */
+function TaskList({ tasks }: { tasks: ChallengeTask[] }) {
+  const { t, l } = useT()
+  return (
+    <ul className={styles.tasks}>
+      {tasks.map((task) => (
+        <li key={task.id}>
+          <span>{l(task.name)}</span>
+          <span className="muted">
+            {task.unit === 'check'
+              ? '✓'
+              : `${task.target}${task.rampTo ? `→${task.rampTo}` : ''} ${t(task.unit === 'reps' ? 'unit.reps' : task.unit === 'seconds' ? 'unit.seconds' : 'unit.minutes')}`}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 /** Verdict for a finished month, by share of days completed. */
 function resultKey(share: number) {
@@ -37,6 +57,12 @@ export function ChallengePage() {
 
   const challenge = useChallenge(month)
   const days = useChallengeDays(month)
+  // this month's, for next month's suggestion
+  const current = useChallenge(currentMonth)
+  const currentDays = useChallengeDays(currentMonth)
+  const soFar = current && currentDays ? monthCompletion(current, currentDays, todayDate) : undefined
+  const stepUp = !!soFar && soFar.days > 0 && soFar.done / soFar.days >= STEP_UP_AT
+  const suggestion = current && soFar ? stepUpTasks(current.tasks, stepUp) : undefined
   const n = daysInMonth(month)
   const monthName = formatMonth(`${month}-01`, lang)
   const isCurrent = month === currentMonth
@@ -76,18 +102,19 @@ export function ChallengePage() {
           {challenge ? (
             <>
               <div className={styles.score}>{l(challengeName(challenge))}</div>
-              <ul className={styles.tasks}>
-                {challenge.tasks.map((task) => (
-                  <li key={task.id}>
-                    <span>{l(task.name)}</span>
-                    <span className="muted">
-                      {task.unit === 'check'
-                        ? '✓'
-                        : `${task.target}${task.rampTo ? `→${task.rampTo}` : ''} ${t(task.unit === 'reps' ? 'unit.reps' : task.unit === 'seconds' ? 'unit.seconds' : 'unit.minutes')}`}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              {challenge.carried && <div className="muted">{t(challenge.carried.up ? 'challenge.carriedUp' : 'challenge.carriedSame')}</div>}
+              <TaskList tasks={challenge.tasks} />
+            </>
+          ) : suggestion && current && soFar ? (
+            <>
+              <div className={styles.score}>{l(challengeName(current))}</div>
+              <div className="muted">
+                {t(stepUp ? 'challenge.suggestUp' : 'challenge.suggestSame', { a: soFar.done, b: soFar.days })}
+              </div>
+              <TaskList tasks={suggestion} />
+              <Button block onClick={() => void ensureChallenge(month)}>
+                {t('challenge.useSuggestion')}
+              </Button>
             </>
           ) : (
             <div className="muted">{t('challenge.nextNone')}</div>
@@ -97,7 +124,7 @@ export function ChallengePage() {
               {t('challenge.edit')}
             </Button>
           )}
-          <Button variant={challenge ? 'secondary' : 'primary'} block onClick={() => setPicking(true)}>
+          <Button variant={challenge || suggestion ? 'secondary' : 'primary'} block onClick={() => setPicking(true)}>
             {challenge ? t('challenge.change') : t('challenge.pickButton')}
           </Button>
         </Card>
@@ -107,6 +134,9 @@ export function ChallengePage() {
         <>
           <Card>
             <div className="label">{l(challengeName(challenge))}</div>
+            {challenge.carried && (
+              <div className="muted">{t(challenge.carried.up ? 'challenge.carriedUp' : 'challenge.carriedSame')}</div>
+            )}
             <div className={styles.score}>{t('challenge.daysDone', { a: complete.size, b: n - startDay + 1 })}</div>
             {isPast && <div className={styles.result}>{t(resultKey(complete.size / (n - startDay + 1)))}</div>}
             <div className="muted">{t('challenge.best', { n: bestStreak(complete) })}</div>

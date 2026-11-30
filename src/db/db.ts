@@ -34,7 +34,7 @@ export interface Session {
   short?: boolean
   /** Marked done by hand afterwards (e.g. a walk without the app running), so it has no sets. */
   manual?: boolean
-  /** Walk minutes this session added to the day's `walkMin`, so removing it can take them back. */
+  /** Walk minutes this session added to the day's `walkMin` (removing a manual one takes them back; history shows them). */
   walkMin?: number
 }
 
@@ -65,6 +65,8 @@ export interface Challenge {
   tasks: ChallengeTask[]
   /** Day of the month the challenge began (ramps and day counts start here). */
   startDay?: number
+  /** Built from last month's challenge: `up` when it was stepped up, else repeated. */
+  carried?: { from: string; done: number; days: number; up: boolean }
 }
 
 export interface ChallengeDay {

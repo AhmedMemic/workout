@@ -10,10 +10,11 @@ import { chains } from '../../data/chains'
 import type { LoggedSet } from '../../db/db'
 import { setLevel, useDoneSessions } from '../../db/queries'
 import { StallTip } from '../../components/StallTip'
-import { levelOf, resolveSlot, targetFor, type Levels } from '../../logic/progression'
+import { lastTimeFor, levelOf, resolveSlot, targetFor, type Levels } from '../../logic/progression'
 import { formatClock, useCountdown, useElapsed } from '../../hooks/useCountdown'
 import { useWorkTimer } from '../../hooks/useWorkTimer'
 import { signal } from '../../hooks/device'
+import { WALK_CHECK_MIN } from '../../logic/sessionTime'
 import type { RepsStep, RestStep, SetStep, Step, TimedStep, WalkStep } from './steps'
 import styles from './Player.module.css'
 
@@ -142,20 +143,28 @@ interface SetViewProps {
   side?: 1 | 2
   levels: Levels
   sets: LoggedSet[]
+  /** Last session's sets per exercise, for the starting numbers. */
+  lastSets: Map<string, LoggedSet[]>
   next: Step | undefined
   readySec: number
   onLog: (set: LoggedSet) => void
 }
 
-export function SetView({ step, side, levels, sets, next, readySec, onLog }: SetViewProps) {
+export function SetView({ step, side, levels, sets, lastSets, next, readySec, onLog }: SetViewProps) {
   const { t, l } = useT()
   const done = useDoneSessions()
   const exerciseId = resolveSlot(step.slot, levels)
   const ex = exerciseById[exerciseId]
   const target = targetFor(step.slot, exerciseId)
   const previous = [...sets].reverse().find((s) => s.slotId === step.slot.id && s.exerciseId === exerciseId)
-  // start low: logging the top of the range moves you up a level, so it should be a deliberate tap
-  const initial = previous ? (previous.reps ?? previous.seconds ?? target.min) : target.min
+  // start from last session's number for this set, so added reps carry over; a new exercise starts at the bottom
+  const startFor = (id: string) => {
+    const last = lastTimeFor(lastSets.get(id), step.setNo, side)
+    const min = targetFor(step.slot, id).min
+    return last !== undefined ? Math.max(min, last) : min
+  }
+  const lastTime = lastTimeFor(lastSets.get(exerciseId), step.setNo, side)
+  const initial = lastTime !== undefined ? startFor(exerciseId) : (previous?.reps ?? previous?.seconds ?? target.min)
   const [value, setValue] = useState(initial)
   const [switched, setSwitched] = useState<string | null>(null)
   const isTime = target.measure === 'time'
@@ -181,7 +190,7 @@ export function SetView({ step, side, levels, sets, next, readySec, onLog }: Set
     const newId = chains[chain].steps[nextStep]
     timer.reset()
     setSwitched(l(exerciseById[newId].name))
-    setValue(targetFor(step.slot, newId).min)
+    setValue(startFor(newId))
   }
 
   const isLastSide = !side || side === 2
@@ -204,6 +213,9 @@ export function SetView({ step, side, levels, sets, next, readySec, onLog }: Set
           {target.perSide && ` ${t('player.perSide')}`}
         </Chip>
         {!isTime && <Chip>3 s ↓</Chip>}
+        {lastTime !== undefined && !switched && (
+          <Chip>{t('player.lastTime', { n: lastTime, unit: t(isTime ? 'unit.seconds' : 'unit.reps') })}</Chip>
+        )}
       </Chips>
       {switched && <div className={styles.toast}>{t('player.switched', { name: switched })}</div>}
       {/* once per exercise: on its first set, before any side switch */}
@@ -372,6 +384,12 @@ export function RestView({ step, next, levels, onDone }: { step: RestStep; next:
 export function WalkView({ startedAt, onFinish }: { step: WalkStep; startedAt: number; onFinish: (minutes: number) => void }) {
   const { t } = useT()
   const elapsed = useElapsed(startedAt)
+  const timerMin = Math.max(1, Math.round(elapsed / 60))
+  // a timer this long was probably left running: let the real minutes be typed in
+  const long = timerMin >= WALK_CHECK_MIN
+  const [typed, setTyped] = useState('')
+  const typedMin = Math.round(Number(typed))
+  const minutes = long && typedMin > 0 ? Math.min(typedMin, timerMin) : timerMin
   return (
     <>
       <ExerciseHeader exerciseId="brisk-walk" label={t('player.section.main')} />
@@ -379,7 +397,23 @@ export function WalkView({ startedAt, onFinish }: { step: WalkStep; startedAt: n
         <div className={styles.huge}>{formatClock(elapsed)}</div>
         <div className="muted">{t('player.walkText')}</div>
       </div>
-      <Button block onClick={() => onFinish(Math.max(1, Math.round(elapsed / 60)))}>
+      {long && (
+        <div className={styles.upNext}>
+          <div>{t('player.walkLong', { n: timerMin })}</div>
+          <label className={styles.noteField}>
+            <span>{t('player.walkMinutes')}</span>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              placeholder={String(timerMin)}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+            />
+          </label>
+        </div>
+      )}
+      <Button block onClick={() => onFinish(minutes)}>
         {t('player.finish')}
       </Button>
     </>

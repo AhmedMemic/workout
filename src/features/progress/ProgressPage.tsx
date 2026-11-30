@@ -8,7 +8,7 @@ import { useT } from '../../i18n/I18nProvider'
 import type { MessageKey } from '../../i18n/en'
 import { templates } from '../../data/templates'
 import { db, type Goal, type GoalMetric, type TestResult } from '../../db/db'
-import { useSettings } from '../../db/settings'
+import { saveSetting, useSettings } from '../../db/settings'
 import { deleteGoal, markReachedGoals, useAllData } from '../../db/queries'
 import { addDays, formatDay, formatShort, startOfWeek, today as todayISO, weekday } from '../../logic/dates'
 import { weekReview } from '../../logic/weekReview'
@@ -17,20 +17,22 @@ import { MonthReviewCard } from '../today/MonthReviewCard'
 import { monthReview, shiftMonthKey } from '../../logic/monthReview'
 import { feelKey } from '../player/FeelCard'
 import { currentValue, goalProgress, lowerIsBetter, weightAverage } from '../../logic/goals'
-import { testStatus } from '../../logic/retest'
+import { testComparison, testStatus } from '../../logic/retest'
+import { sessionSeconds } from '../../logic/sessionTime'
 import { computeStats } from '../../logic/stats'
 import { badges, isEarned, type Badge } from '../../logic/badges'
 import { formatClock } from '../../hooks/useCountdown'
 import { GoalSheet } from './GoalSheet'
 import { BalanceCard } from './BalanceCard'
 import { StandCard } from './StandCard'
+import { TestCompareCard } from './TestCompareCard'
 import { metricInfo, testMetrics } from './metrics'
 import styles from './Progress.module.css'
 
 const toeOptions = ['knee', 'shin', 'ankle', 'toes', 'floor'] as const
 type Toe = (typeof toeOptions)[number]
 
-function TestSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+function TestSheet({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
   const { t } = useT()
   const [toe, setToe] = useState<Toe | undefined>()
 
@@ -46,6 +48,7 @@ function TestSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
     await db.tests.add(result)
     setToe(undefined)
     onClose()
+    onSaved()
   }
 
   return (
@@ -140,6 +143,8 @@ export function ProgressPage() {
   const [params, setParams] = useSearchParams()
   const [adding, setAdding] = useState(params.get('test') === '1')
   const [addingGoal, setAddingGoal] = useState(false)
+  // a re-test was just saved: show its before/after above the tests
+  const [justTested, setJustTested] = useState(false)
 
   useEffect(() => {
     if (data) void markReachedGoals(data, date)
@@ -153,6 +158,8 @@ export function ProgressPage() {
   }
 
   const weekStart = startOfWeek(date)
+  const walkMinOn = (d: string) => data.daily.find((x) => x.date === d)?.walkMin
+  const formatDuration = (sec: number | undefined) => (sec === undefined ? '' : formatClock(sec))
 
   // the last full month, once there is something in it
   const lastMonth = monthReview(data, shiftMonthKey(date.slice(0, 7), -1), settings.startDate, settings.planSwaps)
@@ -180,6 +187,7 @@ export function ProgressPage() {
 
   // ── tests
   const status = testStatus(settings.startDate, data.tests.map((r) => r.date), date)
+  const comparison = justTested ? testComparison(data.tests) : undefined
 
   // ── milestones
   const stats = computeStats(data, date, settings.planSwaps)
@@ -290,7 +298,7 @@ export function ProgressPage() {
                   <div className={styles.sessionTop}>
                     <span className="muted">{formatDay(s.date, lang)}</span>
                     <span className={styles.grow}>{l(templates[s.templateId].name)}</span>
-                    <span className="muted">{s.endedAt ? formatClock(Math.round((s.endedAt - s.startedAt) / 1000)) : ''}</span>
+                    <span className="muted">{formatDuration(sessionSeconds(s, walkMinOn(s.date)))}</span>
                   </div>
                   {(s.rating || s.note) && (
                     <div className="muted">{[s.rating && t(feelKey(s.rating)), s.note].filter(Boolean).join(' · ')}</div>
@@ -303,6 +311,14 @@ export function ProgressPage() {
       </Card>
 
       <StandCard daily={data.daily} date={date} goal={settings.standGoalMin} />
+
+      {comparison && (
+        <TestCompareCard comparison={comparison}>
+          <Button variant="secondary" block onClick={() => setJustTested(false)}>
+            {t('testCompare.dismiss')}
+          </Button>
+        </TestCompareCard>
+      )}
 
       <Card>
         <div className="label">{t('progress.tests')}</div>
@@ -393,7 +409,15 @@ export function ProgressPage() {
         </div>
       </Card>
 
-      <TestSheet open={adding} onClose={closeTest} />
+      <TestSheet
+        open={adding}
+        onClose={closeTest}
+        onSaved={() => {
+          setJustTested(true)
+          // seen here, so Today doesn't show it again
+          void db.tests.orderBy('date').last().then((r) => r && saveSetting('testCompareSeen', r.date))
+        }}
+      />
       <GoalSheet open={addingGoal} onClose={() => setAddingGoal(false)} current={current} />
     </Page>
   )

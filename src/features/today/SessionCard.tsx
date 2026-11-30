@@ -13,11 +13,13 @@ import styles from './Today.module.css'
 
 interface SessionCardProps {
   options: TemplateId[]
-  makeUp?: TemplateId
+  makeUps: TemplateId[]
+  /** This week's strength sessions still to do, shown while there are make-ups. */
+  strength: { left: number; planned: number }
   done: TemplateId[]
 }
 
-export function SessionCard({ options, makeUp, done }: SessionCardProps) {
+export function SessionCard({ options, makeUps, strength, done }: SessionCardProps) {
   const { t, l } = useT()
   const [picked, setPicked] = useState<TemplateId | null>(null)
   const [overview, setOverview] = useState(false)
@@ -53,7 +55,7 @@ export function SessionCard({ options, makeUp, done }: SessionCardProps) {
 
   return (
     <Card>
-      <div className="label">{id === makeUp ? t('today.makeUp') : t('today.tonight')}</div>
+      <div className="label">{makeUps.includes(id) ? t('today.makeUp') : t('today.tonight')}</div>
       <h2 className={styles.sessionName}>{l(template.name)}</h2>
       {isDone && (
         <div className={styles.doneBadge}>
@@ -61,6 +63,9 @@ export function SessionCard({ options, makeUp, done }: SessionCardProps) {
         </div>
       )}
       <div className="muted">{meta}</div>
+      {makeUps.length > 0 && (
+        <div className="muted">{t('today.strengthLeft', { a: strength.left, b: strength.planned })}</div>
+      )}
       {options.length > 1 && (
         <Chips>
           {options.map((o) => (

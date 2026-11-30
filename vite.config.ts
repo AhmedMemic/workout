@@ -30,6 +30,12 @@ export default defineConfig({
           { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
           { src: 'maskable-icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
+        // long-press the app icon (handled by today/useShortcut)
+        shortcuts: [
+          { name: "Today's workout", short_name: 'Workout', url: '/workout/#/today?do=workout', icons: [{ src: 'pwa-192x192.png', sizes: '192x192' }] },
+          { name: 'Standing desk', short_name: 'Desk', url: '/workout/#/today?do=desk', icons: [{ src: 'pwa-192x192.png', sizes: '192x192' }] },
+          { name: 'Log weight', short_name: 'Weight', url: '/workout/#/today?do=weight', icons: [{ src: 'pwa-192x192.png', sizes: '192x192' }] },
+        ],
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
