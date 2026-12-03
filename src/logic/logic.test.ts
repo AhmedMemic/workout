@@ -12,6 +12,7 @@ import { testComparison, testStatus } from './retest'
 import { sessionSeconds } from './sessionTime'
 import { badges, isEarned } from './badges'
 import { weekReview } from './weekReview'
+import { defaultWorkHours, setDaysOff } from './workday'
 import { bestPerSession, exerciseHistory, firstDone, recordFor, sessionRecords, stallOf } from './records'
 import { balanceStatus } from './balance'
 import { monthReview, shiftMonthKey } from './monthReview'
@@ -145,6 +146,17 @@ describe('streak', () => {
     expect(bestStreak(new Set([SAT, addDays(MON, -1), MON]), isRestDay)).toBe(3)
     // Only planned rest days bridge: Tuesday is not one.
     expect(bestStreak(new Set([MON, addDays(MON, 2)]), isRestDay)).toBe(1)
+  })
+
+  it('sick days bridge the streak too, several in a row', () => {
+    const sick = setDaysOff({}, addDays(MON, 1), addDays(MON, 3), 'sick') // Tue–Thu
+    const rest = (d: string) => isRestDay(d, {}, sick)
+    const days = new Set([MON, addDays(MON, 4)]) // Mon, (sick Tue–Thu), Fri
+    expect(currentStreak(days, addDays(MON, 4), rest)).toBe(2)
+    expect(currentStreak(days, addDays(MON, 4), isRestDay)).toBe(1)
+    // vacation doesn't
+    const away = setDaysOff({}, addDays(MON, 1), addDays(MON, 3), 'vacation')
+    expect(currentStreak(days, addDays(MON, 4), (d) => isRestDay(d, {}, away))).toBe(1)
   })
 })
 
@@ -314,6 +326,28 @@ describe('week review', () => {
     // without the walk, walking is next week's focus
     const noWalk = { ...data, sessions: data.sessions.filter((x) => x.templateId !== 'longWalk') }
     expect(weekReview(noWalk, '2026-10-26', 7000).focus).toEqual({ key: 'walk' })
+  })
+
+  it('asks for desk resets only on work days', () => {
+    const daily = Array.from({ length: 7 }, (_, i) => ({
+      date: addDays('2026-10-26', i),
+      food: { noSugaryDrinks: true, water: true, noSnacks: true, proteinVeg: true },
+    }))
+    const data = {
+      ...empty,
+      sessions: [
+        session('2026-10-26', 'strengthA'), session('2026-10-28', 'strengthB'),
+        session('2026-10-30', 'strengthC'), session('2026-10-31', 'longWalk'),
+      ],
+      daily,
+    }
+    expect(weekReview(data, '2026-10-26', 7000).focus).toEqual({ key: 'deskReset', n: 3 })
+    const vacation = setDaysOff({}, '2026-10-26', '2026-10-29', 'vacation') // only Friday at work
+    const r = weekReview(data, '2026-10-26', 7000, {}, defaultWorkHours, vacation)
+    expect(r.workDays).toBe(1)
+    expect(r.focus).toEqual({ key: 'deskReset', n: 1 })
+    const allOff = setDaysOff({}, '2026-10-26', '2026-10-30', 'vacation')
+    expect(weekReview(data, '2026-10-26', 7000, {}, defaultWorkHours, allOff).focus).toEqual({ key: 'keepGoing' })
   })
 })
 

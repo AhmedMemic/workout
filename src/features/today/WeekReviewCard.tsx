@@ -14,8 +14,8 @@ export function WeekReviewCard({ review, onDismiss }: { review: WeekReview; onDi
       ? t('review.focus.missedDay', { day: weekdayLong(focus.day, lang) })
       : focus.key === 'strength'
         ? t('review.focus.strength', { n: focus.done })
-        : focus.key === 'tooHard'
-          ? t('review.focus.tooHard', { n: focus.n })
+        : focus.key === 'tooHard' || focus.key === 'deskReset'
+          ? t(`review.focus.${focus.key}`, { n: focus.n })
           : t(`review.focus.${focus.key}` as MessageKey)
 
   const rows: [string, string][] = [
@@ -28,7 +28,7 @@ export function WeekReviewCard({ review, onDismiss }: { review: WeekReview; onDi
         : `${review.weightChange > 0 ? '+' : ''}${review.weightChange} ${t('unit.kg')}`,
     ],
     [t('review.walks'), review.walks ? `${review.walks} · ${review.walkMin} ${t('unit.minutes')}` : '0'],
-    [t('review.desk'), `${review.deskResets} / 7`],
+    [t('review.desk'), `${review.deskResets} / ${review.workDays}`],
     [t('review.food'), `${Math.round(review.food * 100)}%`],
     [t('review.challenge'), `${review.challengeDays} / 7`],
   ]

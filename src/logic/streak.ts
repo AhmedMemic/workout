@@ -5,10 +5,11 @@ export type RestDay = (day: ISODate) => boolean
 
 const never: RestDay = () => false
 
-/** The neighbouring day in a run, stepping over one empty rest day. */
+/** The neighbouring day in a run, stepping over empty rest days (a Sunday, or a few sick days). */
 function neighbour(active: Set<ISODate>, day: ISODate, dir: 1 | -1, isRest: RestDay): ISODate {
-  const next = addDays(day, dir)
-  return !active.has(next) && isRest(next) ? addDays(next, dir) : next
+  let next = addDays(day, dir)
+  for (let i = 0; i < 60 && !active.has(next) && isRest(next); i++) next = addDays(next, dir)
+  return next
 }
 
 /**

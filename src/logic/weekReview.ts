@@ -5,6 +5,7 @@ import { addDays, weekday, type ISODate } from './dates'
 import { weightAverage } from './goals'
 import type { AllData } from './stats'
 import { planFor, type PlanSwaps } from './schedule'
+import { defaultWorkHours, workDaysInWeek, type DaysOff, type WorkHours } from './workday'
 
 const STRENGTH: TemplateId[] = ['strengthA', 'strengthB', 'strengthC']
 const DESK: TemplateId[] = ['deskReset', 'deskResetShort']
@@ -15,7 +16,7 @@ export type Focus =
   | { key: 'missedDay'; day: number }
   | { key: 'strength'; done: number }
   | { key: 'walk' }
-  | { key: 'deskReset' }
+  | { key: 'deskReset'; n: number }
   | { key: 'food' }
   | { key: 'weightUp' }
   | { key: 'steps' }
@@ -34,6 +35,8 @@ export interface WeekReview {
   walks: number
   walkMin: number
   deskResets: number
+  /** Work days that week (desk resets are expected on these). */
+  workDays: number
   /** Share of food-habit ticks out of everything possible this week (0–1). */
   food: number
   challengeDays: number
@@ -63,7 +66,14 @@ function missedStrengthDays(data: AllData, weekStart: ISODate, swaps: PlanSwaps)
 }
 
 /** Summary of one Monday–Sunday week, plus one thing to focus on next week. */
-export function weekReview(data: AllData, weekStart: ISODate, stepGoal: number, swaps: PlanSwaps = {}): WeekReview {
+export function weekReview(
+  data: AllData,
+  weekStart: ISODate,
+  stepGoal: number,
+  swaps: PlanSwaps = {},
+  work: WorkHours = defaultWorkHours,
+  daysOff: DaysOff = {},
+): WeekReview {
   const week = days(weekStart)
   const weekEnd = week[6]
   const inWeek = (d: ISODate) => d >= weekStart && d <= weekEnd
@@ -76,6 +86,9 @@ export function weekReview(data: AllData, weekStart: ISODate, stepGoal: number, 
 
   const daily = data.daily.filter((d) => inWeek(d.date))
   const deskResets = daily.filter((d) => d.deskReset).length
+  const workDays = workDaysInWeek(weekStart, work, daysOff)
+  // a week of vacation or sick days doesn't ask for desk resets
+  const deskTarget = Math.min(3, workDays)
   const walks = thisWeek.filter((s) => WALKS.includes(s.templateId)).length
   const walkMin = daily.reduce((n, d) => n + (d.walkMin ?? 0), 0)
   const foodTicks = daily.reduce((n, d) => n + habits.filter((h) => d.food?.[h.id]).length, 0)
@@ -102,7 +115,7 @@ export function weekReview(data: AllData, weekStart: ISODate, stepGoal: number, 
   else if (repeat !== undefined) focus = { key: 'missedDay', day: repeat }
   else if (strength < 3) focus = { key: 'strength', done: strength }
   else if (walks === 0) focus = { key: 'walk' }
-  else if (deskResets < 3) focus = { key: 'deskReset' }
+  else if (deskResets < deskTarget) focus = { key: 'deskReset', n: deskTarget }
   else if (food < 0.5) focus = { key: 'food' }
   else if (weightChange !== undefined && weightChange > 0.5) focus = { key: 'weightUp' }
   else if (stepsLogged > 0 && stepDays < stepsLogged / 2) focus = { key: 'steps' }
@@ -118,6 +131,7 @@ export function weekReview(data: AllData, weekStart: ISODate, stepGoal: number, 
     walks,
     walkMin,
     deskResets,
+    workDays,
     food,
     challengeDays,
     stepDays,

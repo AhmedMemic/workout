@@ -1,5 +1,6 @@
 import { templates, type TemplateId } from '../data/templates'
 import { addDays, diffDays, startOfWeek, weekday, type ISODate } from './dates'
+import type { DaysOff } from './workday'
 
 export type DayKind = 'strength' | 'cardio' | 'walk' | 'rest'
 
@@ -32,9 +33,9 @@ export function planFor(date: ISODate, swaps: PlanSwaps = {}): DayPlan {
   return week[slotOf(date, swaps)]
 }
 
-/** Planned rest day: an empty one doesn't break the streak. */
-export function isRestDay(date: ISODate, swaps: PlanSwaps = {}): boolean {
-  return planFor(date, swaps).kind === 'rest'
+/** Planned rest day, or a sick day: an empty one doesn't break the streak. */
+export function isRestDay(date: ISODate, swaps: PlanSwaps = {}, daysOff: DaysOff = {}): boolean {
+  return planFor(date, swaps).kind === 'rest' || daysOff[date] === 'sick'
 }
 
 /** Swap what two days are planned to do. Days back on their own plan drop out of the map. */

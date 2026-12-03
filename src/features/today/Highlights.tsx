@@ -26,7 +26,7 @@ export function Highlights({ date, settings }: { date: ISODate; settings: Settin
   const nextChallenge = useChallenge(upcoming)
   if (!data) return null
 
-  const stats = computeStats(data, date, settings.planSwaps)
+  const stats = computeStats(data, date, settings.planSwaps, settings.daysOff)
   const fresh = badges.filter((b) => isEarned(b, stats) && !settings.seenBadges.includes(b.id))
   const tests = testStatus(settings.startDate, data.tests.map((r) => r.date), date)
   const showTests = tests.due && settings.retestSkipped !== tests.since
@@ -76,7 +76,7 @@ export function Highlights({ date, settings }: { date: ISODate; settings: Settin
 
       {showReview && (
         <WeekReviewCard
-          review={weekReview(data, reviewWeek, settings.stepGoal, settings.planSwaps)}
+          review={weekReview(data, reviewWeek, settings.stepGoal, settings.planSwaps, settings.work, settings.daysOff)}
           onDismiss={() => void saveSetting('reviewSeenWeek', reviewWeek)}
         />
       )}

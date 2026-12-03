@@ -4,8 +4,11 @@ import { useT } from '../i18n/I18nProvider'
 import { useSettings } from '../db/settings'
 import { updateDaily, useDaily } from '../db/queries'
 import { today } from '../logic/dates'
-import { reminderDue, standingMinutes } from '../logic/standing'
-import { deskActions as act, remind, useDesk } from '../hooks/standingDesk'
+import { AUTO_STOP_AFTER, autoStopAt, deskNotice, intervalStart, onBreak, reminderDue, standingMinutes } from '../logic/standing'
+import { fromMinutes, workPhase, workTimes, type WorkPhase } from '../logic/workday'
+import { deskActions as act, deskDay, remind, setDeskWork, stopAt, useDesk } from '../hooks/standingDesk'
+import type { Settings } from '../db/settings'
+import type { MessageKey } from '../i18n/en'
 import { useNow } from '../hooks/quickTimer'
 import { Button } from './ui'
 import { Icon } from './Icon'
@@ -17,7 +20,32 @@ export function useStandToday(): number {
   const { desk } = useDesk()
   const daily = useDaily(today())
   const now = useNow(desk.mode === 'standing')
-  return (daily?.standMin ?? 0) + standingMinutes(desk, now)
+  return (daily?.standMin ?? 0) + standingMinutes(desk, now, deskDay(desk.since))
+}
+
+const clock = (time: number) => {
+  const d = new Date(time)
+  return fromMinutes(d.getHours() * 60 + d.getMinutes())
+}
+
+/** What the desk sheet says while it's off, by where the work day is. */
+function offText(phase: WorkPhase, settings: Settings, t: (k: MessageKey, p?: Record<string, string | number>) => string): string {
+  const date = today()
+  const w = workTimes(date, settings.work)
+  switch (phase) {
+    case 'dayOff':
+      return t('desk.offDayOff', { kind: t(`dayOff.${settings.daysOff[date]}` as MessageKey) })
+    case 'free':
+      return t('desk.offFree')
+    case 'before':
+      return t('desk.offBefore', { time: settings.work.start })
+    case 'break':
+      return t('desk.offBreak', { time: clock(w.breakEnd) })
+    case 'after':
+      return t('desk.offAfter')
+    default:
+      return t('desk.off')
+  }
 }
 
 /** Mounted once for the whole app: switch reminders, the floating pill and the sheet. */
@@ -28,9 +56,21 @@ export function StandingDesk() {
   const { pathname } = useLocation()
 
   useEffect(() => {
-    if (desk.mode === 'off' || desk.reminded || !settings?.deskReminders) return
+    if (settings) setDeskWork(settings.work, settings.daysOff)
+  }, [settings])
+
+  useEffect(() => {
+    if (desk.mode === 'off' || !settings) return
     const check = () => {
-      if (!reminderDue(desk, Date.now(), settings.standForMin, settings.sitForMin)) return
+      const now = Date.now()
+      const day = deskDay(desk.since)
+      const stop = autoStopAt(desk, now, day)
+      if (stop !== null) return stopAt(stop)
+      if (!settings.deskReminders) return
+      const notice = deskNotice(desk, now, day)
+      if (notice === 'break') return remind(t('desk.breakTitle'), t('desk.breakText', { time: clock(day!.breakEnd) }), 'notice')
+      if (notice === 'end') return remind(t('desk.endTitle'), t('desk.endText', { time: clock(day!.end + AUTO_STOP_AFTER) }), 'notice')
+      if (!reminderDue(desk, now, settings.standForMin, settings.sitForMin, day)) return
       if (desk.mode === 'standing') remind(t('desk.timeToSit'), t('desk.timeToSitText', { n: settings.standForMin }))
       else remind(t('desk.timeToStand'), t('desk.timeToStandText', { n: settings.sitForMin }))
     }
@@ -52,12 +92,21 @@ function DeskPill() {
   const { t } = useT()
   const { desk } = useDesk()
   const now = useNow(true)
-  const min = Math.floor((now - desk.since) / 60_000)
+  const day = deskDay(desk.since)
+  const min = Math.floor((now - intervalStart(desk, now, day)) / 60_000)
   const standing = desk.mode === 'standing'
+  const paused = onBreak(now, day)
   return (
-    <button type="button" data-floating className={`${styles.pill} ${standing ? styles.pillStanding : ''}`} onClick={act.open}>
+    <button
+      type="button"
+      data-floating
+      className={`${styles.pill} ${standing && !paused ? styles.pillStanding : ''}`}
+      onClick={act.open}
+    >
       <Icon name={standing ? 'stand' : 'sit'} size={20} />
-      <span>{t(standing ? 'desk.standingFor' : 'desk.sittingFor', { n: min })}</span>
+      <span>
+        {paused ? t('desk.onBreak', { time: clock(day!.breakEnd) }) : t(standing ? 'desk.standingFor' : 'desk.sittingFor', { n: min })}
+      </span>
     </button>
   )
 }
@@ -72,7 +121,9 @@ function DeskSheet({ open }: { open: boolean }) {
   if (!settings) return null
 
   const goal = settings.standGoalMin
-  const min = Math.floor((now - desk.since) / 60_000)
+  const day = deskDay(desk.since)
+  const paused = onBreak(now, day)
+  const min = Math.floor((now - intervalStart(desk, now, day)) / 60_000)
   const nextIn =
     desk.mode === 'off' ? 0 : Math.max(0, (desk.mode === 'standing' ? settings.standForMin : settings.sitForMin) - min)
   const adjust = (delta: number) => void updateDaily(today(), { standMin: Math.max(0, (daily?.standMin ?? 0) + delta) })
@@ -91,7 +142,12 @@ function DeskSheet({ open }: { open: boolean }) {
 
       <div className={styles.status} aria-live="polite">
         {desk.mode === 'off' ? (
-          <span className="muted">{t('desk.off')}</span>
+          <span className="muted">{offText(workPhase(today(), now, settings.work, settings.daysOff), settings, t)}</span>
+        ) : paused ? (
+          <>
+            <Icon name={desk.mode === 'standing' ? 'stand' : 'sit'} />
+            <span>{t('desk.onBreak', { time: clock(day!.breakEnd) })}</span>
+          </>
         ) : (
           <>
             <Icon name={desk.mode === 'standing' ? 'stand' : 'sit'} />

@@ -190,7 +190,7 @@ export function ProgressPage() {
   const comparison = justTested ? testComparison(data.tests) : undefined
 
   // ── milestones
-  const stats = computeStats(data, date, settings.planSwaps)
+  const stats = computeStats(data, date, settings.planSwaps, settings.daysOff)
   const earnedCount = badges.filter((b) => isEarned(b, stats)).length
   const current = (m: GoalMetric) => currentValue(m, data.daily, data.tests)
 
@@ -211,7 +211,7 @@ export function ProgressPage() {
 
       {data.sessions.some((s) => s.status === 'done') && (
         // the week so far on Sunday, otherwise the last full week
-        <WeekReviewCard review={weekReview(data, weekday(date) === 6 ? weekStart : addDays(weekStart, -7), settings.stepGoal, settings.planSwaps)} />
+        <WeekReviewCard review={weekReview(data, weekday(date) === 6 ? weekStart : addDays(weekStart, -7), settings.stepGoal, settings.planSwaps, settings.work, settings.daysOff)} />
       )}
 
       {(lastMonth.workouts > 0 || lastMonth.activeDays > 0) && <MonthReviewCard review={lastMonth} />}

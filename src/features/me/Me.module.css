@@ -75,3 +75,15 @@
   align-items: center;
   justify-content: center;
 }
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  align-items: end;
+}
+
+.pair .field,
+.pair input {
+  min-width: 0;
+}

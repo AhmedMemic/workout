@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Page } from '../../components/Page'
 import { LangToggle } from '../../components/LangToggle'
 import { CheckRow, type CheckState } from '../../components/CheckRow'
-import { Chip, Chips, buttonClass } from '../../components/ui'
+import { Chip, Chips, ToggleChip, buttonClass } from '../../components/ui'
 import { Icon } from '../../components/Icon'
 import { useT } from '../../i18n/I18nProvider'
 import { habits } from '../../data/habits'
@@ -22,7 +22,10 @@ import { isRestDay, programPosition, sessionOptionsFor, strengthLeft } from '../
 import { currentStreak } from '../../logic/streak'
 import { isDayComplete } from '../../logic/challenge'
 import { useStandToday } from '../../components/StandingDesk'
-import { deskActions } from '../../hooks/standingDesk'
+import { deskActions, useDesk } from '../../hooks/standingDesk'
+import { DayOffSheet } from '../../components/DayOffSheet'
+import { isWorkDay, workPhase } from '../../logic/workday'
+import type { MessageKey } from '../../i18n/en'
 import { SessionCard } from './SessionCard'
 import { Highlights } from './Highlights'
 import { Nudges } from './Nudges'
@@ -32,7 +35,17 @@ import { RetestResult } from './RetestResult'
 import { useShortcut } from './useShortcut'
 import styles from './Today.module.css'
 
-type SheetName = 'desk' | 'challenge' | 'steps' | 'weight' | 'food' | null
+type SheetName = 'desk' | 'challenge' | 'steps' | 'weight' | 'food' | 'dayOff' | null
+
+/** The time, refreshed every half minute (for the work-day phase). */
+function useClock(): number {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(id)
+  }, [])
+  return now
+}
 
 export function TodayPage() {
   const { t, lang } = useT()
@@ -48,6 +61,8 @@ export function TodayPage() {
   const challenge = useChallenge(month)
   const challengeDays = useChallengeDays(month)
   const standMin = useStandToday()
+  const { desk } = useDesk()
+  const now = useClock()
   useShortcut(settings, doneByDate, () => setSheet('weight'))
 
   if (!settings || !doneByDate) return null
@@ -55,7 +70,10 @@ export function TodayPage() {
   const pos = programPosition(settings.startDate, date)
   const { options, makeUps } = sessionOptionsFor(date, doneByDate, settings.planSwaps)
   const strength = strengthLeft(date, doneByDate, settings.planSwaps)
-  const streak = active ? currentStreak(active, date, (d) => isRestDay(d, settings.planSwaps)) : 0
+  const streak = active ? currentStreak(active, date, (d) => isRestDay(d, settings.planSwaps, settings.daysOff)) : 0
+  const dayOff = settings.daysOff[date]
+  const workDay = isWorkDay(date, settings.work, settings.daysOff)
+  const onBreak = workPhase(date, now, settings.work, settings.daysOff) === 'break'
 
   const todayDone = challengeDays?.get(date) ?? []
   const tasks = challenge?.tasks ?? []
@@ -82,6 +100,11 @@ export function TodayPage() {
           {t('today.block', { b: pos.block, w: pos.week })}
           {pos.deload && ` · ${t('today.deload')}`}
         </Chip>
+        {(workDay || dayOff) && (
+          <ToggleChip selected={!!dayOff} onClick={() => setSheet('dayOff')}>
+            {dayOff ? t(`dayOff.${dayOff}` as MessageKey) : t('dayOff.workDay')}
+          </ToggleChip>
+        )}
       </Chips>
 
       {activeSession && (
@@ -96,24 +119,29 @@ export function TodayPage() {
 
       <WeekStrip date={date} />
 
-      <Nudges date={date} settings={settings} onWeighIn={() => setSheet('weight')} />
+      <Nudges date={date} settings={settings} onWeighIn={() => setSheet('weight')} breakReset={onBreak && !daily?.deskReset} />
 
       <RetestResult date={date} settings={settings} />
 
       <section className={styles.section}>
         <div className="label">{t('today.basics')}</div>
-        <CheckRow
-          state={daily?.deskReset ? 'done' : 'empty'}
-          label={t('today.deskReset')}
-          value={t('today.minutes', { n: templates.deskReset.minutes })}
-          onClick={() => setSheet('desk')}
-        />
-        <CheckRow
-          state={standMin >= settings.standGoalMin ? 'done' : standMin > 0 ? 'partial' : 'empty'}
-          label={t('desk.title')}
-          value={`${standMin} / ${settings.standGoalMin} ${t('unit.minutes')}`}
-          onClick={deskActions.open}
-        />
+        {/* desk things are for work days; on other days they show only once used */}
+        {(workDay || daily?.deskReset) && (
+          <CheckRow
+            state={daily?.deskReset ? 'done' : 'empty'}
+            label={t('today.deskReset')}
+            value={t('today.minutes', { n: templates.deskReset.minutes })}
+            onClick={() => setSheet('desk')}
+          />
+        )}
+        {(workDay || standMin > 0 || desk.mode !== 'off') && (
+          <CheckRow
+            state={standMin >= settings.standGoalMin ? 'done' : standMin > 0 ? 'partial' : 'empty'}
+            label={t('desk.title')}
+            value={`${standMin} / ${settings.standGoalMin} ${t('unit.minutes')}`}
+            onClick={deskActions.open}
+          />
+        )}
         <CheckRow
           state={challengeState}
           label={t('today.challenge')}
@@ -191,6 +219,7 @@ export function TodayPage() {
         decimals
         field="weightKg"
       />
+      <DayOffSheet open={sheet === 'dayOff'} onClose={() => setSheet(null)} date={date} settings={settings} />
       <FoodSheet open={sheet === 'food'} onClose={() => setSheet(null)} date={date} food={daily?.food} />
     </Page>
   )

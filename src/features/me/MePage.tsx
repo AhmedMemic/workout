@@ -5,7 +5,11 @@ import { Button, Card, Chips, ToggleChip } from '../../components/ui'
 import { useT } from '../../i18n/I18nProvider'
 import { saveSetting, useSettings, type Settings } from '../../db/settings'
 import { backUpNow, canShareBackup, importBackup, parseBackup } from '../../db/backup'
-import { formatDay } from '../../logic/dates'
+import { formatDay, today, weekdayName } from '../../logic/dates'
+import { dayOffRuns, setDaysOff, type WorkHours } from '../../logic/workday'
+import { DayOffSheet } from '../../components/DayOffSheet'
+import { Icon } from '../../components/Icon'
+import type { MessageKey } from '../../i18n/en'
 import { allowNotifications } from '../../hooks/standingDesk'
 import { MusicLibrary } from './MusicLibrary'
 import styles from './Me.module.css'
@@ -17,6 +21,7 @@ export function MePage() {
   const settings = useSettings()
   const fileInput = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState<string | null>(null)
+  const [dayOffOpen, setDayOffOpen] = useState(false)
 
   if (!settings) return null
 
@@ -36,6 +41,21 @@ export function MePage() {
       />
     </label>
   )
+
+  const saveWork = (patch: Partial<WorkHours>) => save('work', { ...settings.work, ...patch })
+  type TimeKey = 'start' | 'end' | 'breakAt' | 'fridayBreakWinter' | 'fridayBreakSummer'
+  const timeField = (key: TimeKey, label: string) => (
+    <label className={styles.field}>
+      <span>{label}</span>
+      <input
+        type="time"
+        defaultValue={settings.work[key]}
+        onBlur={(e) => /^\d{2}:\d{2}$/.test(e.target.value) && e.target.value !== settings.work[key] && saveWork({ [key]: e.target.value })}
+      />
+    </label>
+  )
+  const date = today()
+  const runs = dayOffRuns(settings.daysOff, date)
 
   const onImport = async (file: File) => {
     try {
@@ -123,6 +143,82 @@ export function MePage() {
           ))}
         </Chips>
       </Card>
+
+      <Card>
+        <div className="label">{t('me.work')}</div>
+        <div className={styles.field}>
+          <span>{t('me.workDays')}</span>
+        </div>
+        <Chips>
+          {Array.from({ length: 7 }, (_, i) => (
+            <ToggleChip
+              key={i}
+              selected={settings.work.days.includes(i)}
+              onClick={() =>
+                saveWork({
+                  days: settings.work.days.includes(i)
+                    ? settings.work.days.filter((d) => d !== i)
+                    : [...settings.work.days, i].sort(),
+                })
+              }
+            >
+              {weekdayName(i, lang)}
+            </ToggleChip>
+          ))}
+        </Chips>
+        <div className={styles.pair}>
+          {timeField('start', t('me.workStart'))}
+          {timeField('end', t('me.workEnd'))}
+        </div>
+        {timeField('breakAt', t('me.breakAt'))}
+        <div className={styles.field}>
+          <span>{t('me.breakMin')}</span>
+        </div>
+        <Chips>
+          {[30, 45, 60].map((n) => (
+            <ToggleChip key={n} selected={settings.work.breakMin === n} onClick={() => saveWork({ breakMin: n })}>
+              {n} {t('unit.minutes')}
+            </ToggleChip>
+          ))}
+        </Chips>
+        <div className={styles.pair}>
+          {timeField('fridayBreakWinter', t('me.fridayWinter'))}
+          {timeField('fridayBreakSummer', t('me.fridaySummer'))}
+        </div>
+        <div className="muted">{t('me.workHint')}</div>
+
+        <div className={styles.field}>
+          <span>{t('dayOff.ahead')}</span>
+        </div>
+        {runs.length ? (
+          <ul className={styles.songs}>
+            {runs.map((r) => {
+              const what = `${formatDay(r.from, lang)}${r.to !== r.from ? ` – ${formatDay(r.to, lang)}` : ''}`
+              return (
+                <li key={r.from} className={styles.song}>
+                  <span className={styles.songName}>
+                    {t(`dayOff.${r.kind}` as MessageKey)} · {what}
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.songDelete}
+                    aria-label={t('dayOff.remove', { what })}
+                    onClick={() => save('daysOff', setDaysOff(settings.daysOff, r.from, r.to, null))}
+                  >
+                    <Icon name="close" size={20} />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        ) : (
+          <div className="muted">{t('dayOff.none')}</div>
+        )}
+        <Button variant="secondary" block onClick={() => setDayOffOpen(true)}>
+          {t('dayOff.add')}
+        </Button>
+      </Card>
+      <DayOffSheet open={dayOffOpen} onClose={() => setDayOffOpen(false)} date={date} settings={settings} />
 
       <Card>
         <div className="label">{t('me.desk')}</div>

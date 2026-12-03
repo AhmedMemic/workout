@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db'
 import { today } from '../logic/dates'
 import type { PlanSwaps } from '../logic/schedule'
+import { defaultWorkHours, type DaysOff, type WorkHours } from '../logic/workday'
 
 export interface Settings {
   /** Day 1 of the program (blocks and weeks count from here). */
@@ -45,6 +46,12 @@ export interface Settings {
   restoredFrom: string
   /** Date of the latest test whose before/after card was dismissed on Today. */
   testCompareSeen: string
+  /** Office hours and break times; the standing desk and desk reset follow them. */
+  work: WorkHours
+  /** Vacation, holidays, sick days and other days without work (date → kind). */
+  daysOff: DaysOff
+  /** Day the break-time desk reset nudge was put off ('' = never). */
+  breakResetSnoozed: string
 }
 
 export const defaultSettings = (): Settings => ({
@@ -72,12 +79,17 @@ export const defaultSettings = (): Settings => ({
   lastRestoreAt: '',
   restoredFrom: '',
   testCompareSeen: '',
+  work: defaultWorkHours,
+  daysOff: {},
+  breakResetSnoozed: '',
 })
 
 export async function loadSettings(): Promise<Settings> {
   const rows = await db.settings.toArray()
   const stored = Object.fromEntries(rows.map((r) => [r.key, r.value])) as Partial<Settings>
-  return { ...defaultSettings(), ...stored }
+  const defaults = defaultSettings()
+  // fields added to the work hours later get their defaults too
+  return { ...defaults, ...stored, work: { ...defaults.work, ...stored.work } }
 }
 
 export async function saveSetting<K extends keyof Settings>(key: K, value: Settings[K]): Promise<void> {

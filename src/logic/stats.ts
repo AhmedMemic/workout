@@ -8,6 +8,7 @@ import { weightAverage } from './goals'
 import type { Levels } from './progression'
 import { isRestDay, type PlanSwaps } from './schedule'
 import { bestStreak } from './streak'
+import type { DaysOff } from './workday'
 
 export interface AllData {
   sessions: Session[]
@@ -51,7 +52,7 @@ export function fullChallengeMonths(data: AllData, today: ISODate): number {
   return n
 }
 
-export function computeStats(data: AllData, today: ISODate, swaps: PlanSwaps = {}): BadgeStats {
+export function computeStats(data: AllData, today: ISODate, swaps: PlanSwaps = {}, daysOff: DaysOff = {}): BadgeStats {
   const done = data.sessions.filter((s) => s.status === 'done')
   const weighIns = data.daily.filter((d) => d.weightKg)
   const latest = weighIns.at(-1)
@@ -63,7 +64,7 @@ export function computeStats(data: AllData, today: ISODate, swaps: PlanSwaps = {
   return {
     workouts: done.filter((s) => !isDeskReset(s)).length,
     deskResets: data.daily.filter((d) => d.deskReset).length,
-    bestStreak: bestStreak(activeDates(data), (d) => isRestDay(d, swaps)),
+    bestStreak: bestStreak(activeDates(data), (d) => isRestDay(d, swaps, daysOff)),
     levelUps,
     fullChallengeMonths: fullChallengeMonths(data, today),
     weightLost: weighIns.length && nowAvg !== undefined ? Math.max(0, Math.round((weighIns[0].weightKg! - nowAvg) * 10) / 10) : 0,

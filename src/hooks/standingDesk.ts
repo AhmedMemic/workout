@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import * as D from '../logic/standing'
 import { toISODate } from '../logic/dates'
+import { defaultWorkHours, isWorkDay, workTimes, type DaysOff, type WorkHours } from '../logic/workday'
 import { db } from '../db/db'
 import { signal, unlockAudio } from './device'
 
@@ -59,19 +60,39 @@ export async function addStandMinutes(since: number, minutes: number): Promise<v
   })
 }
 
-function switchTo(mode: D.DeskMode) {
+// office hours, kept in step with the settings by <StandingDesk>
+let work: { hours: WorkHours; daysOff: DaysOff } = { hours: defaultWorkHours, daysOff: {} }
+
+export function setDeskWork(hours: WorkHours, daysOff: DaysOff) {
+  work = { hours, daysOff }
+}
+
+/** The work day a timestamp falls in (its break and end), or undefined on a day without work. */
+export function deskDay(time: number): D.DeskDay {
+  const date = toISODate(new Date(time))
+  return isWorkDay(date, work.hours, work.daysOff) ? workTimes(date, work.hours) : undefined
+}
+
+function switchTo(mode: D.DeskMode, now = Date.now()) {
   unlockAudio() // so the switch reminder can beep later
   const prev = store.desk
   // starting the work day is a tap, the only moment the browser lets us ask
   if (prev.mode === 'off' && mode !== 'off') void allowNotifications()
-  const { state, addMin } = D.switchMode(prev, mode, Date.now())
+  const { state, addMin } = D.switchMode(prev, mode, now, deskDay(prev.since))
   set({ desk: state })
   void addStandMinutes(prev.since, addMin)
 }
 
+/** Ends a desk session that was left on, counting only up to `at`. */
+export function stopAt(at: number) {
+  switchTo('off', at)
+}
+
 /** Beep, vibrate, open the sheet and (if allowed) show a system notification. */
-export function remind(title: string, body: string) {
-  set({ desk: { ...store.desk, reminded: true }, sheetOpen: true })
+export function remind(title: string, body: string, kind: 'switch' | 'notice' = 'switch') {
+  const now = Date.now()
+  const desk = kind === 'switch' ? { ...store.desk, remindedAt: now } : { ...store.desk, noticedAt: now }
+  set({ desk, sheetOpen: true })
   signal(3)
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
   const options = { body, tag: 'corner-desk', icon: `${import.meta.env.BASE_URL}pwa-192x192.png` }

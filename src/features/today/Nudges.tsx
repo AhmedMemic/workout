@@ -10,10 +10,12 @@ interface NudgesProps {
   date: ISODate
   settings: Settings
   onWeighIn: () => void
+  /** It's the lunch break and today's desk reset isn't done. */
+  breakReset: boolean
 }
 
-/** Small reminders on Today: weekly weigh-in and a walk. (The habit check-in is on the workout summary.) */
-export function Nudges({ date, settings, onWeighIn }: NudgesProps) {
+/** Small reminders on Today: a desk reset in the lunch break, weekly weigh-in and a walk. (The habit check-in is on the workout summary.) */
+export function Nudges({ date, settings, onWeighIn, breakReset }: NudgesProps) {
   const { t } = useT()
   const data = useAllData()
   if (!data) return null
@@ -24,6 +26,19 @@ export function Nudges({ date, settings, onWeighIn }: NudgesProps) {
 
   return (
     <>
+      {breakReset && settings.breakResetSnoozed !== date && (
+        <Card>
+          <div className="label">{t('nudge.breakTitle')}</div>
+          <div className="muted">{t('nudge.breakText')}</div>
+          <Link to="/workout/deskResetShort" className={buttonClass('primary', true)}>
+            {t('nudge.breakGo')}
+          </Link>
+          <Button variant="secondary" block onClick={() => void saveSetting('breakResetSnoozed', date)}>
+            {t('nudge.notToday')}
+          </Button>
+        </Card>
+      )}
+
       {weighIn && (
         <Card>
           <div className="label">{t('nudge.weighInTitle')}</div>
